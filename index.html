@@ -43,8 +43,8 @@ label{display:block;font-size:13px;color:var(--mut);margin:8px 0 4px}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
 // ====== 1. PASTE YOUR SUPABASE VALUES HERE (Project Settings > API) ======
-const SB_URL = 'https://peoigfowuzvbdycicelw.supabase.co/rest/v1/';
-const SB_KEY = 'sb_secret_6sh8dteRkW9YP-hC-cnPpA_uiyVr-OS';
+const SB_URL = 'https://peoigfowuzvbdycicelw.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBlb2lnZm93dXp2YmR5Y2ljZWx3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2Mjg5NDEsImV4cCI6MjExMjIwNDk0MX0.zbMV5jJDJCbxohTslbx4mEa-hD8qMBlgKVHircuW8iE';
 // =========================================================================
 const app = document.getElementById('app'), dlg = document.getElementById('dlg');
 let sb, me = null, tasks = [], msgs = {}, tab = 'attn', drafts = {}, picked = {}, seen = {}, first = true, timer = null;
