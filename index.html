@@ -43,8 +43,8 @@ label{display:block;font-size:13px;color:var(--mut);margin:8px 0 4px}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
 // ====== 1. PASTE YOUR SUPABASE VALUES HERE (Project Settings > API) ======
-const SB_URL = 'sb_publishable_HPYqXfmUhKrf4xQnbOeeVA_NJ5fEsrz';
-const SB_KEY = 'sb_secret_w0FK1EwViAMbivZbAZBqmA_Kmb16Q7R';
+const SB_URL = 'https://peoigfowuzvbdycicelw.supabase.co/rest/v1/';
+const SB_KEY = 'sb_secret_6sh8dteRkW9YP-hC-cnPpA_uiyVr-OS';
 // =========================================================================
 const app = document.getElementById('app'), dlg = document.getElementById('dlg');
 let sb, me = null, tasks = [], msgs = {}, tab = 'attn', drafts = {}, picked = {}, seen = {}, first = true, timer = null;
@@ -224,12 +224,16 @@ function newTask() {
     sd.disabled = false };
   row.append(cx, sd); dlg.appendChild(row); dlg.showModal() }
 
-if (SB_URL.startsWith('PASTE')) app.textContent = 'Open index.html and paste your Supabase URL and anon key at the top of the script.';
+window.addEventListener('error', e => { if (!app.textContent) app.textContent = 'Error: ' + e.message });
+if (typeof supabase === 'undefined') app.textContent = 'The Supabase library did not load. Check your internet connection or turn off your ad blocker, then reload.';
+else if (SB_URL.startsWith('PASTE') || SB_KEY.startsWith('PASTE')) app.textContent = 'Open index.html and paste your Supabase URL and anon key at the top of the script.';
 else {
-  sb = supabase.createClient(SB_URL, SB_KEY);
-  sb.auth.onAuthStateChange((ev, s) => {
-    if (ev === 'SIGNED_OUT') { me = null; loginView() }
-    else if (ev === 'INITIAL_SESSION' || ev === 'SIGNED_IN') { if (s && !me) setTimeout(() => enter(s), 0); else if (!s) loginView() } });
+  try {
+    sb = supabase.createClient(SB_URL, SB_KEY);
+    sb.auth.onAuthStateChange((ev, s) => {
+      if (ev === 'SIGNED_OUT') { me = null; loginView() }
+      else if (ev === 'INITIAL_SESSION' || ev === 'SIGNED_IN') { if (s && !me) setTimeout(() => enter(s), 0); else if (!s) loginView() } });
+  } catch (e) { app.textContent = 'Setup error: ' + e.message + ' (check the URL and key you pasted: the URL must look like https://xxxx.supabase.co)' }
 }
 </script>
 </body>
