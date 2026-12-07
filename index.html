@@ -34,6 +34,11 @@ header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14p
 .empty{text-align:center;color:var(--mut);padding:30px}
 dialog{border:1px solid var(--bd);border-radius:14px;background:var(--card);color:var(--tx);width:min(480px,94vw);padding:20px}dialog::backdrop{background:rgba(0,0,0,.45)}
 label{display:block;font-size:13px;color:var(--mut);margin:8px 0 4px}
+.task .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.task h3{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.thead{cursor:pointer}.prev{color:var(--mut);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.tbody{border-top:1px solid var(--bd);margin-top:10px;padding-top:8px}.chev{color:var(--mut)}
+.sortbar{display:flex;justify-content:flex-end;gap:8px;align-items:center;margin-bottom:8px}.sortbar select{width:auto;margin:0;padding:6px}
+.chip.od{background:var(--warnbg);color:var(--warn);border-color:var(--warn)}dialog p{overflow-wrap:anywhere}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:20px;background:var(--tx);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:9;max-width:90vw}
 </style>
 </head>
@@ -47,10 +52,16 @@ const SB_URL = 'https://peoigfowuzvbdycicelw.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBlb2lnZm93dXp2YmR5Y2ljZWx3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2Mjg5NDEsImV4cCI6MjExMjIwNDk0MX0.zbMV5jJDJCbxohTslbx4mEa-hD8qMBlgKVHircuW8iE';
 // =========================================================================
 const app = document.getElementById('app'), dlg = document.getElementById('dlg');
-let sb, me = null, tasks = [], msgs = {}, tab = 'attn', drafts = {}, picked = {}, seen = {}, first = true, timer = null;
+let sb, me = null, tasks = [], msgs = {}, expanded = {}, sortMode = 'smart', tab = 'attn', drafts = {}, picked = {}, seen = {}, first = true, timer = null;
 const other = d => d === 'SCM' ? 'CP' : 'SCM';
-const turn = t => t.status === 'closed' ? null : t.turn;
-const needs = t => turn(t) === me.dept;
+// Needs action: receiver keeps it until pressing Done; sender sees it when Done is pressed or when a reply arrives
+const needs = t => t.status === 'closed' ? false : t.to_dept === me.dept ? t.status === 'open' : (t.status === 'done' || t.turn === me.dept);
+const today = () => new Date().toISOString().slice(0, 10);
+const overdue = t => !!t.due && t.due < today() && t.status !== 'closed';
+const cmp = {
+  smart: (a, b) => (Number(overdue(b)) - Number(overdue(a))) || (Number(b.priority === 'High') - Number(a.priority === 'High')) || ((a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : 0) || (new Date(a.updated_at) - new Date(b.updated_at)),
+  oldest: (a, b) => new Date(a.updated_at) - new Date(b.updated_at),
+  newest: (a, b) => new Date(b.updated_at) - new Date(a.updated_at) };
 const fmt = s => new Date(s).toLocaleString([], {day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit'});
 function el(t, c, x) { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e }
 function toast(m) { const d = el('div', 'toast', m); document.body.appendChild(d); setTimeout(() => d.remove(), 5000) }
@@ -121,7 +132,7 @@ async function load() {
   const err = t.error || m.error; if (err) return toast(err.message);
   tasks = t.data; msgs = {}; m.data.forEach(x => (msgs[x.task_id] = msgs[x.task_id] || []).push(x));
   let fresh = 0;
-  tasks.forEach(x => { const k = x.id + x.status + x.turn + (msgs[x.id] || []).length; if (needs(x) && !seen[k] && !first) fresh++; seen[k] = 1 });
+  tasks.forEach(x => { const l = (msgs[x.id] || []).slice(-1)[0], k = x.id + x.status + x.turn + (l ? l.id : ''); if (needs(x) && !seen[k] && !first && (l ? l.author : x.created_by) !== me.id) fresh++; seen[k] = 1 });
   if (fresh) toast(`🔔 ${fresh} new item(s) need your action`);
   first = false; render() }
 
@@ -145,19 +156,31 @@ function render() {
   const tabs = el('div', 'tabs');
   [['attn', `🔔 Needs action (${a})`], ['in', 'Received'], ['out', 'Sent by me'], ['closed', 'Closed'], ['all', 'All']].forEach(x => { const b = el('button', 'tab' + (tab === x[0] ? ' on' : ''), x[1]); b.onclick = () => { tab = x[0]; render() }; tabs.appendChild(b) });
   box.append(st, tabs);
+  if (tab !== 'closed') {
+    const sbar = el('div', 'sortbar'), sel = el('select'); sbar.appendChild(el('span', 'mut', 'Order:'));
+    [['smart', 'Most urgent first'], ['oldest', 'Waiting longest first'], ['newest', 'Newest activity first']].forEach(o => { const op = el('option', '', o[1]); op.value = o[0]; if (sortMode === o[0]) op.selected = true; sel.appendChild(op) });
+    sel.onchange = () => { sortMode = sel.value; render() }; sbar.appendChild(sel); box.appendChild(sbar) }
   const list = tasks.filter(t => tab === 'attn' ? needs(t) : tab === 'in' ? t.to_dept === me.dept && t.status !== 'closed' : tab === 'out' ? t.from_dept === me.dept && t.status !== 'closed' : tab === 'closed' ? t.status === 'closed' : true);
   if (!list.length) box.appendChild(el('div', 'empty', 'No tasks here yet.'));
+  list.sort(tab === 'closed' ? cmp.newest : cmp[sortMode]);
   list.forEach(t => box.appendChild(card(t)));
   if (fk) { const q = box.querySelector(`[data-k="${fk}"]`); if (q) { q.focus(); try { q.setSelectionRange(sp, sp) } catch (e) {} } } }
 
 function card(t) {
-  const c = el('div', 'task' + (needs(t) ? ' attn' : '')), r = el('div', 'row');
-  r.appendChild(el('h3', '', t.title));
+  const isOpen = !!expanded[t.id], ms = msgs[t.id] || [], chat = ms.filter(m => m.kind !== 'event'), last = chat[chat.length - 1];
+  const nfiles = (t.files || []).length + chat.reduce((n, m) => n + (m.files || []).length, 0);
+  const c = el('div', 'task' + (needs(t) ? ' attn' : '')), head = el('div', 'thead');
+  head.onclick = () => { expanded[t.id] = !expanded[t.id]; render() };
+  const r = el('div', 'row'); r.appendChild(el('span', 'chev', isOpen ? '▾' : '▸')); r.appendChild(el('h3', '', t.title));
+  if (overdue(t)) r.appendChild(el('span', 'chip od', 'Overdue'));
   if (t.priority === 'High') r.appendChild(el('span', 'chip', 'High priority'));
   r.appendChild(el('span', 'chip ' + t.status, t.status === 'open' ? 'In progress' : t.status === 'done' ? 'Done - awaiting review' : 'Closed'));
-  c.append(r, el('div', 'meta', `${t.project ? 'Project: ' + t.project + ' · ' : ''}${t.from_dept} → ${t.to_dept} · by ${t.by_name} · ${fmt(t.created_at)}${t.due ? ' · due ' + t.due : ''}`));
-  if (t.detail) c.appendChild(el('div', 'detail', t.detail));
-  const ms = msgs[t.id] || [];
+  const meta = el('div', 'meta', `${t.project ? t.project + ' · ' : ''}${t.from_dept} → ${t.to_dept} · ${t.by_name} · ${fmt(t.updated_at)}${t.due ? ' · due ' + t.due : ''}`);
+  const prev = el('div', 'prev', `💬 ${chat.length}${nfiles ? ' · 📎 ' + nfiles : ''} · ` + (last ? `${last.name}: ${last.body || '(file)'}` : (t.detail || 'No replies yet')).replace(/\s+/g, ' '));
+  head.append(r, meta, prev); c.appendChild(head);
+  if (!isOpen) return c;
+  const body = el('div', 'tbody');
+  if (t.detail) body.appendChild(el('div', 'detail', t.detail));
   if ((t.files || []).length || ms.length) {
     const th = el('div', 'thread');
     if ((t.files || []).length) { const d = el('div'); t.files.forEach(f => d.appendChild(fileLink(f))); th.appendChild(d) }
@@ -167,12 +190,12 @@ function card(t) {
       b.appendChild(el('div', 'mh', `${m.name} (${m.dept}) · ${fmt(m.created_at)}`));
       if (m.body) b.appendChild(el('div', 'mt', m.body));
       (m.files || []).forEach(f => b.appendChild(fileLink(f))); th.appendChild(b) });
-    c.appendChild(th) }
+    body.appendChild(th) }
   if (t.status !== 'closed') {
-    const tn = turn(t); if (tn && tn !== me.dept) c.appendChild(el('div', 'mut', 'Waiting for ' + tn));
+    if (!needs(t)) body.appendChild(el('div', 'mut', 'Waiting for ' + (t.status === 'done' ? t.from_dept : t.to_dept === me.dept ? t.from_dept : t.to_dept)));
     const ta = el('textarea'); ta.rows = 2; ta.placeholder = 'Write a reply...'; draft(ta, 'r' + t.id);
     const sb2 = el('button', 'btn p', 'Send reply'); sb2.onclick = () => reply(t, ta, sb2);
-    const cr = el('div', 'row'); cr.append(filePicker('r' + t.id), sb2); c.append(ta, cr) }
+    const cr = el('div', 'row'); cr.append(filePicker('r' + t.id), sb2); body.append(ta, cr) }
   const acts = el('div', 'acts');
   if (t.to_dept === me.dept && t.status === 'open') {
     const n = el('input'); n.placeholder = 'Final note (optional)'; draft(n, 'd' + t.id);
@@ -183,8 +206,24 @@ function card(t) {
     const rb = el('button', 'btn r', 'Send back'); rb.onclick = () => { if (!n.value.trim()) return n.focus(); act(t, 'open', n.value, 'Sent back') }; acts.append(n, cl, rb) }
   if (t.from_dept === me.dept && t.status === 'open') { const b = el('button', 'btn r', 'Cancel task'); b.onclick = () => act(t, 'closed', '', 'Cancelled by sender'); acts.appendChild(b) }
   if (t.from_dept === me.dept && t.status === 'closed') { const b = el('button', 'btn', 'Reopen'); b.onclick = () => act(t, 'open', '', 'Reopened'); acts.appendChild(b) }
-  if (acts.childNodes.length) c.appendChild(acts);
-  return c }
+  if (t.from_dept === me.dept) { const b = el('button', 'btn r', '🗑 Delete permanently'); b.onclick = () => confirmDelete(t); acts.appendChild(b) }
+  if (acts.childNodes.length) body.appendChild(acts);
+  c.appendChild(body); return c }
+
+function confirmDelete(t) {
+  dlg.textContent = ''; dlg.appendChild(el('h3', '', 'Delete permanently?'));
+  dlg.appendChild(el('p', '', `"${t.title}", all its messages and all its attachments will be erased from the database. This cannot be undone.`));
+  const row = el('div', 'acts'), cx = el('button', 'btn', 'Cancel'), ok = el('button', 'btn r', 'Delete permanently');
+  cx.onclick = () => dlg.close();
+  ok.onclick = async () => { ok.disabled = true; await deleteTask(t); ok.disabled = false; dlg.close() };
+  row.append(cx, ok); dlg.appendChild(row); dlg.showModal() }
+async function deleteTask(t) {
+  const paths = [...(t.files || []), ...(msgs[t.id] || []).flatMap(m => m.files || [])].map(f => f.path);
+  const { data, error } = await sb.from('tasks').delete().eq('id', t.id).select('id');
+  if (error) return toast('Could not delete: ' + error.message);
+  if (!data.length) return toast('Not allowed: only the sending department can delete this task (run update-delete.sql if you have not).');
+  if (paths.length) { const r = await sb.storage.from('attachments').remove(paths); if (r.error) toast('Task deleted, but some files were not removed: ' + r.error.message) }
+  delete expanded[t.id]; toast('Task deleted permanently'); load() }
 
 async function act(t, status, note, label) {
   const { error } = await sb.from('tasks').update({ status, turn: status === 'done' ? t.from_dept : status === 'open' ? t.to_dept : null, updated_at: new Date().toISOString() }).eq('id', t.id);
