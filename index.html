@@ -36,7 +36,7 @@ dialog{border:1px solid var(--bd);border-radius:14px;background:var(--card);colo
 label{display:block;font-size:13px;color:var(--mut);margin:8px 0 4px}
 .task .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.task h3{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .thead{cursor:pointer}.prev{color:var(--mut);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
-.tbody{border-top:1px solid var(--bd);margin-top:10px;padding-top:8px}.chev{color:var(--mut)}
+.tbody{border-top:1px solid var(--bd);margin-top:10px;padding:8px 8px 0 0;max-height:min(62vh,560px);overflow-y:auto}.chev{color:var(--mut)}
 .sortbar{display:flex;justify-content:flex-end;gap:8px;align-items:center;margin-bottom:8px}.sortbar select{width:auto;margin:0;padding:6px}
 .chip.od{background:var(--warnbg);color:var(--warn);border-color:var(--warn)}dialog p{overflow-wrap:anywhere}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:20px;background:var(--tx);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:9;max-width:90vw}
@@ -52,10 +52,10 @@ const SB_URL = 'https://peoigfowuzvbdycicelw.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBlb2lnZm93dXp2YmR5Y2ljZWx3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2Mjg5NDEsImV4cCI6MjExMjIwNDk0MX0.zbMV5jJDJCbxohTslbx4mEa-hD8qMBlgKVHircuW8iE';
 // =========================================================================
 const app = document.getElementById('app'), dlg = document.getElementById('dlg');
-let sb, me = null, tasks = [], msgs = {}, expanded = {}, sortMode = 'smart', tab = 'attn', drafts = {}, picked = {}, seen = {}, first = true, timer = null;
+let sb, me = null, tasks = [], msgs = {}, openId = null, sortMode = 'smart', tab = 'attn', drafts = {}, picked = {}, seen = {}, first = true, timer = null;
 const other = d => d === 'SCM' ? 'CP' : 'SCM';
-// Needs action: receiver keeps it until pressing Done; sender sees it when Done is pressed or when a reply arrives
-const needs = t => t.status === 'closed' ? false : t.to_dept === me.dept ? t.status === 'open' : (t.status === 'done' || t.turn === me.dept);
+// Needs action: stays until the person acts (receiver: Done; sender: Close or Send back), or until the other side replies
+const needs = t => t.status === 'closed' ? false : t.to_dept === me.dept ? (t.status === 'open' || t.turn === me.dept) : (t.status === 'done' || t.turn === me.dept);
 const today = () => new Date().toISOString().slice(0, 10);
 const overdue = t => !!t.due && t.due < today() && t.status !== 'closed';
 const cmp = {
@@ -123,9 +123,15 @@ async function enter(session) {
     if (r.error) { toast(r.error.message); return }
     p = r.data }
   me = { id: u.id, name: p.name, dept: p.dept }; first = true; seen = {};
-  homeView(); await load();
+  homeView(); await load(); cleanOrphans();
   sb.channel('scp').on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, soon)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, soon).subscribe() }
+async function cleanOrphans() {
+  try {
+    const { data } = await sb.from('orphan_files').select('path'); if (!data || !data.length) return;
+    const paths = data.map(x => x.path), r = await sb.storage.from('attachments').remove(paths);
+    if (!r.error) await sb.from('orphan_files').delete().in('path', paths)
+  } catch (e) {} }
 function soon() { clearTimeout(timer); timer = setTimeout(load, 300) }
 async function load() {
   const [t, m] = await Promise.all([sb.from('tasks').select('*').order('created_at', { ascending: false }), sb.from('messages').select('*').order('created_at')]);
@@ -146,6 +152,7 @@ function homeView() {
   const b = el('div'); b.id = 'body'; app.appendChild(b) }
 function render() {
   const box = document.getElementById('body'); if (!box || !me) return;
+  const ob = box.querySelector('.tbody'), obId = ob ? ob.dataset.id : null, obTop = ob ? ob.scrollTop : 0;
   const ae = document.activeElement, fk = ae && ae.dataset ? ae.dataset.k : null, sp = fk ? ae.selectionStart : 0;
   box.textContent = '';
   const a = tasks.filter(needs).length; document.title = (a ? `(${a}) ` : '') + 'SCP Super App';
@@ -164,13 +171,15 @@ function render() {
   if (!list.length) box.appendChild(el('div', 'empty', 'No tasks here yet.'));
   list.sort(tab === 'closed' ? cmp.newest : cmp[sortMode]);
   list.forEach(t => box.appendChild(card(t)));
+  const nb = box.querySelector('.tbody'); if (nb && obId && nb.dataset.id === obId) nb.scrollTop = obTop;
   if (fk) { const q = box.querySelector(`[data-k="${fk}"]`); if (q) { q.focus(); try { q.setSelectionRange(sp, sp) } catch (e) {} } } }
 
 function card(t) {
-  const isOpen = !!expanded[t.id], ms = msgs[t.id] || [], chat = ms.filter(m => m.kind !== 'event'), last = chat[chat.length - 1];
+  const isOpen = openId === t.id, ms = msgs[t.id] || [], chat = ms.filter(m => m.kind !== 'event'), last = chat[chat.length - 1];
   const nfiles = (t.files || []).length + chat.reduce((n, m) => n + (m.files || []).length, 0);
   const c = el('div', 'task' + (needs(t) ? ' attn' : '')), head = el('div', 'thead');
-  head.onclick = () => { expanded[t.id] = !expanded[t.id]; render() };
+  c.id = 'c' + t.id;
+  head.onclick = () => { openId = openId === t.id ? null : t.id; render(); setTimeout(() => { const e = document.getElementById('c' + t.id); if (e && openId === t.id) e.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, 50) };
   const r = el('div', 'row'); r.appendChild(el('span', 'chev', isOpen ? '▾' : '▸')); r.appendChild(el('h3', '', t.title));
   if (overdue(t)) r.appendChild(el('span', 'chip od', 'Overdue'));
   if (t.priority === 'High') r.appendChild(el('span', 'chip', 'High priority'));
@@ -179,7 +188,7 @@ function card(t) {
   const prev = el('div', 'prev', `💬 ${chat.length}${nfiles ? ' · 📎 ' + nfiles : ''} · ` + (last ? `${last.name}: ${last.body || '(file)'}` : (t.detail || 'No replies yet')).replace(/\s+/g, ' '));
   head.append(r, meta, prev); c.appendChild(head);
   if (!isOpen) return c;
-  const body = el('div', 'tbody');
+  const body = el('div', 'tbody'); body.dataset.id = t.id;
   if (t.detail) body.appendChild(el('div', 'detail', t.detail));
   if ((t.files || []).length || ms.length) {
     const th = el('div', 'thread');
@@ -206,7 +215,7 @@ function card(t) {
     const rb = el('button', 'btn r', 'Send back'); rb.onclick = () => { if (!n.value.trim()) return n.focus(); act(t, 'open', n.value, 'Sent back') }; acts.append(n, cl, rb) }
   if (t.from_dept === me.dept && t.status === 'open') { const b = el('button', 'btn r', 'Cancel task'); b.onclick = () => act(t, 'closed', '', 'Cancelled by sender'); acts.appendChild(b) }
   if (t.from_dept === me.dept && t.status === 'closed') { const b = el('button', 'btn', 'Reopen'); b.onclick = () => act(t, 'open', '', 'Reopened'); acts.appendChild(b) }
-  if (t.from_dept === me.dept) { const b = el('button', 'btn r', '🗑 Delete permanently'); b.onclick = () => confirmDelete(t); acts.appendChild(b) }
+  if (t.from_dept === me.dept && t.status === 'closed') { const b = el('button', 'btn r', '🗑 Delete permanently'); b.onclick = () => confirmDelete(t); acts.appendChild(b) }
   if (acts.childNodes.length) body.appendChild(acts);
   c.appendChild(body); return c }
 
@@ -223,7 +232,7 @@ async function deleteTask(t) {
   if (error) return toast('Could not delete: ' + error.message);
   if (!data.length) return toast('Not allowed: only the sending department can delete this task (run update-delete.sql if you have not).');
   if (paths.length) { const r = await sb.storage.from('attachments').remove(paths); if (r.error) toast('Task deleted, but some files were not removed: ' + r.error.message) }
-  delete expanded[t.id]; toast('Task deleted permanently'); load() }
+  if (openId === t.id) openId = null; toast('Task deleted permanently'); load() }
 
 async function act(t, status, note, label) {
   const { error } = await sb.from('tasks').update({ status, turn: status === 'done' ? t.from_dept : status === 'open' ? t.to_dept : null, updated_at: new Date().toISOString() }).eq('id', t.id);
@@ -235,7 +244,7 @@ async function reply(t, ta, btn) {
   btn.disabled = true;
   try {
     const files = await upload(key);
-    const st = t.status === 'done' && me.dept === t.from_dept ? 'open' : t.status;
+    const st = t.status;
     const u = await sb.from('tasks').update({ status: st, turn: other(me.dept), updated_at: new Date().toISOString() }).eq('id', t.id); if (u.error) throw u.error;
     const m = await sb.from('messages').insert({ task_id: t.id, name: me.name, dept: me.dept, body: txt, files }); if (m.error) throw m.error;
     drafts[key] = ''; picked[key] = []; load()
