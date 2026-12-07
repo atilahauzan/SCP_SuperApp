@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SCP Super App</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--tx:#1b2430;--mut:#667085;--bd:#e3e6ec;--scm:#0b6bcb;--cp:#0f8a5f;--warn:#b54708;--warnbg:#fff4e5;--okbg:#e8f6ef}
+@media (prefers-color-scheme:dark){:root{--bg:#12161c;--card:#1b222b;--tx:#e8ecf2;--mut:#9aa5b5;--bd:#2d3744;--scm:#5aa6f2;--cp:#46c48f;--warn:#f5a45c;--warnbg:#3a2a16;--okbg:#14301f}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+.wrap{max-width:960px;margin:0 auto;padding:16px}
+.lcard{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:26px;max-width:420px;margin:8vh auto;text-align:center}
+.lcard h1{margin:0 0 4px}.lcard p{color:var(--mut);margin:0 0 16px}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);margin-bottom:10px}
+.roles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+.role{padding:12px;border-radius:12px;border:2px solid var(--bd);background:var(--card);cursor:pointer;font-weight:600}.role.on{border-color:var(--scm);background:var(--okbg)}
+header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}header h2{margin:0;font-size:19px;flex:1}
+.badge{padding:3px 10px;border-radius:99px;color:#fff;font-size:13px;font-weight:600}.badge.SCM{background:var(--scm)}.badge.CP{background:var(--cp)}
+.btn{border:1px solid var(--bd);background:var(--card);border-radius:10px;padding:8px 14px;cursor:pointer}
+.btn.p{background:var(--scm);border-color:var(--scm);color:#fff;font-weight:600}.btn.g{background:var(--cp);border-color:var(--cp);color:#fff;font-weight:600}.btn.r{color:var(--warn)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px}.stat b{font-size:24px;display:block}.stat span{color:var(--mut);font-size:13px}.stat.hot{border-color:var(--warn);background:var(--warnbg)}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}.tab{padding:7px 14px;border-radius:99px;border:1px solid var(--bd);background:var(--card);cursor:pointer;white-space:nowrap}.tab.on{background:var(--tx);color:var(--bg)}
+.task{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:10px}.task.attn{border-left:5px solid var(--warn)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.task h3{margin:0;font-size:16px;flex:1;min-width:150px}
+.meta,.mut{color:var(--mut);font-size:13px}.detail{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.chip{font-size:12px;padding:2px 9px;border-radius:99px;border:1px solid var(--bd)}.chip.open{background:var(--warnbg);color:var(--warn)}.chip.done{background:#e6f0fd;color:#0b6bcb}.chip.closed{background:var(--okbg);color:var(--cp)}
+.thread{margin:10px 0;display:flex;flex-direction:column;gap:6px}
+.msg{max-width:88%;padding:8px 11px;border-radius:12px;background:var(--bg);border:1px solid var(--bd);align-self:flex-start}.msg.mine{align-self:flex-end;background:var(--okbg)}
+.ev{align-self:center;color:var(--mut);font-size:12px}.mh{font-size:12px;color:var(--mut)}.mt{white-space:pre-wrap;overflow-wrap:anywhere}
+.flink{display:inline-block;margin:4px 8px 0 0;font-size:13px;color:var(--scm);cursor:pointer;text-decoration:underline;overflow-wrap:anywhere}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.acts input{flex:1;min-width:160px;margin:0}
+.empty{text-align:center;color:var(--mut);padding:30px}
+dialog{border:1px solid var(--bd);border-radius:14px;background:var(--card);color:var(--tx);width:min(480px,94vw);padding:20px}dialog::backdrop{background:rgba(0,0,0,.45)}
+label{display:block;font-size:13px;color:var(--mut);margin:8px 0 4px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:20px;background:var(--tx);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:9;max-width:90vw}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<dialog id="dlg"></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+// ====== 1. PASTE YOUR SUPABASE VALUES HERE (Project Settings > API) ======
+const SB_URL = 'sb_publishable_HPYqXfmUhKrf4xQnbOeeVA_NJ5fEsrz';
+const SB_KEY = 'sb_secret_w0FK1EwViAMbivZbAZBqmA_Kmb16Q7R';
+// =========================================================================
+const app = document.getElementById('app'), dlg = document.getElementById('dlg');
+let sb, me = null, tasks = [], msgs = {}, tab = 'attn', drafts = {}, picked = {}, seen = {}, first = true, timer = null;
+const other = d => d === 'SCM' ? 'CP' : 'SCM';
+const turn = t => t.status === 'closed' ? null : t.turn;
+const needs = t => turn(t) === me.dept;
+const fmt = s => new Date(s).toLocaleString([], {day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit'});
+function el(t, c, x) { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e }
+function toast(m) { const d = el('div', 'toast', m); document.body.appendChild(d); setTimeout(() => d.remove(), 5000) }
+function draft(i, k) { i.dataset.k = k; i.value = drafts[k] || ''; i.oninput = () => drafts[k] = i.value }
+function filePicker(key) {
+  const box = el('span', 'row'), inp = el('input'), lab = el('span', 'mut'), b = el('button', 'btn', '📎 Attach');
+  inp.type = 'file'; inp.multiple = true; inp.style.display = 'none'; b.type = 'button';
+  const show = () => lab.textContent = (picked[key] || []).map(f => f.name).join(', ');
+  b.onclick = () => inp.click(); inp.onchange = () => { picked[key] = (picked[key] || []).concat([...inp.files]); show() };
+  box.append(b, inp, lab); show(); return box }
+async function upload(key) {
+  const out = [];
+  for (const f of picked[key] || []) {
+    const path = `${me.id}/${Date.now()}_${f.name.replace(/[^\w.\-]/g, '_')}`;
+    const { error } = await sb.storage.from('attachments').upload(path, f);
+    if (error) throw new Error(`Upload failed for "${f.name}": ${error.message}`);
+    out.push({ path, name: f.name }) }
+  return out }
+function fileLink(f) {
+  const a = el('a', 'flink', '📎 ' + f.name);
+  a.onclick = async () => { const { data, error } = await sb.storage.from('attachments').createSignedUrl(f.path, 3600); if (error) return toast(error.message); window.open(data.signedUrl, '_blank', 'noopener') };
+  return a }
+
+function loginView() {
+  app.textContent = '';
+  const c = el('div', 'lcard'); let dept = 'SCM', signup = false;
+  c.append(el('h1', '', 'SCP Super App'), el('p', '', 'Coordination between SCM and CP'));
+  const name = el('input'); name.placeholder = 'Your name';
+  const em = el('input'); em.type = 'email'; em.placeholder = 'Email';
+  const pw = el('input'); pw.type = 'password'; pw.placeholder = 'Password (min 6 characters)';
+  const roles = el('div', 'roles'), rb = {};
+  ['SCM', 'CP'].forEach(d => { const b = el('button', 'role' + (d === dept ? ' on' : ''), d); b.type = 'button'; b.onclick = () => { dept = d; for (const k in rb) rb[k].classList.toggle('on', k === d) }; rb[d] = b; roles.appendChild(b) });
+  const go = el('button', 'btn p', 'Sign in'), sw = el('button', 'btn', '');
+  go.style.width = sw.style.width = '100%'; sw.style.marginTop = '8px';
+  const mode = () => { name.style.display = roles.style.display = signup ? '' : 'none'; go.textContent = signup ? 'Create account' : 'Sign in'; sw.textContent = signup ? 'I already have an account' : 'New here? Create account' };
+  sw.onclick = () => { signup = !signup; mode() };
+  go.onclick = async () => {
+    go.disabled = true;
+    try {
+      if (signup) {
+        if (!name.value.trim()) throw new Error('Please enter your name');
+        const { data, error } = await sb.auth.signUp({ email: em.value.trim(), password: pw.value, options: { data: { name: name.value.trim(), dept } } });
+        if (error) throw error;
+        if (!data.session) { toast('Account created. Confirm via the email we sent, then sign in.'); signup = false; mode() }
+      } else {
+        const { error } = await sb.auth.signInWithPassword({ email: em.value.trim(), password: pw.value });
+        if (error) throw error }
+    } catch (e) { toast(e.message) }
+    go.disabled = false };
+  c.append(name, roles, em, pw, go, sw); app.appendChild(c); mode() }
+
+async function enter(session) {
+  const u = session.user;
+  let { data: p } = await sb.from('profiles').select('*').eq('id', u.id).maybeSingle();
+  if (!p) {
+    const m = u.user_metadata || {};
+    if (!m.name || !m.dept) { toast('Profile missing. Create the account again.'); await sb.auth.signOut(); return }
+    const r = await sb.from('profiles').insert({ id: u.id, name: m.name, dept: m.dept }).select().single();
+    if (r.error) { toast(r.error.message); return }
+    p = r.data }
+  me = { id: u.id, name: p.name, dept: p.dept }; first = true; seen = {};
+  homeView(); await load();
+  sb.channel('scp').on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, soon)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, soon).subscribe() }
+function soon() { clearTimeout(timer); timer = setTimeout(load, 300) }
+async function load() {
+  const [t, m] = await Promise.all([sb.from('tasks').select('*').order('created_at', { ascending: false }), sb.from('messages').select('*').order('created_at')]);
+  const err = t.error || m.error; if (err) return toast(err.message);
+  tasks = t.data; msgs = {}; m.data.forEach(x => (msgs[x.task_id] = msgs[x.task_id] || []).push(x));
+  let fresh = 0;
+  tasks.forEach(x => { const k = x.id + x.status + x.turn + (msgs[x.id] || []).length; if (needs(x) && !seen[k] && !first) fresh++; seen[k] = 1 });
+  if (fresh) toast(`🔔 ${fresh} new item(s) need your action`);
+  first = false; render() }
+
+function homeView() {
+  app.textContent = '';
+  const h = el('header'); h.appendChild(el('h2', '', 'SCP Super App'));
+  h.append(el('span', 'badge ' + me.dept, me.dept), el('span', '', me.name));
+  const nb = el('button', 'btn p', '+ New task for ' + other(me.dept)); nb.onclick = newTask;
+  const lo = el('button', 'btn', 'Sign out'); lo.onclick = () => sb.auth.signOut();
+  h.append(nb, lo); app.appendChild(h);
+  const b = el('div'); b.id = 'body'; app.appendChild(b) }
+function render() {
+  const box = document.getElementById('body'); if (!box || !me) return;
+  const ae = document.activeElement, fk = ae && ae.dataset ? ae.dataset.k : null, sp = fk ? ae.selectionStart : 0;
+  box.textContent = '';
+  const a = tasks.filter(needs).length; document.title = (a ? `(${a}) ` : '') + 'SCP Super App';
+  const st = el('div', 'stats');
+  [['Needs your action', a, a > 0], ['Incoming to do', tasks.filter(t => t.to_dept === me.dept && t.status === 'open').length, false],
+   ['Awaiting your review', tasks.filter(t => t.from_dept === me.dept && t.status === 'done').length, false],
+   ['Closed', tasks.filter(t => t.status === 'closed').length, false]].forEach(s => { const d = el('div', 'stat' + (s[2] ? ' hot' : '')); d.append(el('b', '', s[1]), el('span', '', s[0])); st.appendChild(d) });
+  const tabs = el('div', 'tabs');
+  [['attn', `🔔 Needs action (${a})`], ['in', 'Received'], ['out', 'Sent by me'], ['closed', 'Closed'], ['all', 'All']].forEach(x => { const b = el('button', 'tab' + (tab === x[0] ? ' on' : ''), x[1]); b.onclick = () => { tab = x[0]; render() }; tabs.appendChild(b) });
+  box.append(st, tabs);
+  const list = tasks.filter(t => tab === 'attn' ? needs(t) : tab === 'in' ? t.to_dept === me.dept && t.status !== 'closed' : tab === 'out' ? t.from_dept === me.dept && t.status !== 'closed' : tab === 'closed' ? t.status === 'closed' : true);
+  if (!list.length) box.appendChild(el('div', 'empty', 'No tasks here yet.'));
+  list.forEach(t => box.appendChild(card(t)));
+  if (fk) { const q = box.querySelector(`[data-k="${fk}"]`); if (q) { q.focus(); try { q.setSelectionRange(sp, sp) } catch (e) {} } } }
+
+function card(t) {
+  const c = el('div', 'task' + (needs(t) ? ' attn' : '')), r = el('div', 'row');
+  r.appendChild(el('h3', '', t.title));
+  if (t.priority === 'High') r.appendChild(el('span', 'chip', 'High priority'));
+  r.appendChild(el('span', 'chip ' + t.status, t.status === 'open' ? 'In progress' : t.status === 'done' ? 'Done - awaiting review' : 'Closed'));
+  c.append(r, el('div', 'meta', `${t.project ? 'Project: ' + t.project + ' · ' : ''}${t.from_dept} → ${t.to_dept} · by ${t.by_name} · ${fmt(t.created_at)}${t.due ? ' · due ' + t.due : ''}`));
+  if (t.detail) c.appendChild(el('div', 'detail', t.detail));
+  const ms = msgs[t.id] || [];
+  if ((t.files || []).length || ms.length) {
+    const th = el('div', 'thread');
+    if ((t.files || []).length) { const d = el('div'); t.files.forEach(f => d.appendChild(fileLink(f))); th.appendChild(d) }
+    ms.forEach(m => {
+      if (m.kind === 'event') return th.appendChild(el('div', 'ev', `${fmt(m.created_at)} · ${m.name} (${m.dept}): ${m.body}`));
+      const b = el('div', 'msg' + (m.author === me.id ? ' mine' : ''));
+      b.appendChild(el('div', 'mh', `${m.name} (${m.dept}) · ${fmt(m.created_at)}`));
+      if (m.body) b.appendChild(el('div', 'mt', m.body));
+      (m.files || []).forEach(f => b.appendChild(fileLink(f))); th.appendChild(b) });
+    c.appendChild(th) }
+  if (t.status !== 'closed') {
+    const tn = turn(t); if (tn && tn !== me.dept) c.appendChild(el('div', 'mut', 'Waiting for ' + tn));
+    const ta = el('textarea'); ta.rows = 2; ta.placeholder = 'Write a reply...'; draft(ta, 'r' + t.id);
+    const sb2 = el('button', 'btn p', 'Send reply'); sb2.onclick = () => reply(t, ta, sb2);
+    const cr = el('div', 'row'); cr.append(filePicker('r' + t.id), sb2); c.append(ta, cr) }
+  const acts = el('div', 'acts');
+  if (t.to_dept === me.dept && t.status === 'open') {
+    const n = el('input'); n.placeholder = 'Final note (optional)'; draft(n, 'd' + t.id);
+    const b = el('button', 'btn g', '✔ Done - notify ' + t.from_dept); b.onclick = () => act(t, 'done', n.value, 'Marked done'); acts.append(n, b) }
+  if (t.from_dept === me.dept && t.status === 'done') {
+    const n = el('input'); n.placeholder = 'Note (required to send back)'; draft(n, 'c' + t.id);
+    const cl = el('button', 'btn g', 'Close task'); cl.onclick = () => act(t, 'closed', n.value, 'Closed');
+    const rb = el('button', 'btn r', 'Send back'); rb.onclick = () => { if (!n.value.trim()) return n.focus(); act(t, 'open', n.value, 'Sent back') }; acts.append(n, cl, rb) }
+  if (t.from_dept === me.dept && t.status === 'open') { const b = el('button', 'btn r', 'Cancel task'); b.onclick = () => act(t, 'closed', '', 'Cancelled by sender'); acts.appendChild(b) }
+  if (t.from_dept === me.dept && t.status === 'closed') { const b = el('button', 'btn', 'Reopen'); b.onclick = () => act(t, 'open', '', 'Reopened'); acts.appendChild(b) }
+  if (acts.childNodes.length) c.appendChild(acts);
+  return c }
+
+async function act(t, status, note, label) {
+  const { error } = await sb.from('tasks').update({ status, turn: status === 'done' ? t.from_dept : status === 'open' ? t.to_dept : null, updated_at: new Date().toISOString() }).eq('id', t.id);
+  if (error) return toast('Could not save: ' + error.message);
+  await sb.from('messages').insert({ task_id: t.id, name: me.name, dept: me.dept, kind: 'event', body: label + (note.trim() ? ': ' + note.trim() : '') });
+  load() }
+async function reply(t, ta, btn) {
+  const key = 'r' + t.id, txt = ta.value.trim(); if (!txt && !(picked[key] || []).length) return;
+  btn.disabled = true;
+  try {
+    const files = await upload(key);
+    const st = t.status === 'done' && me.dept === t.from_dept ? 'open' : t.status;
+    const u = await sb.from('tasks').update({ status: st, turn: other(me.dept), updated_at: new Date().toISOString() }).eq('id', t.id); if (u.error) throw u.error;
+    const m = await sb.from('messages').insert({ task_id: t.id, name: me.name, dept: me.dept, body: txt, files }); if (m.error) throw m.error;
+    drafts[key] = ''; picked[key] = []; load()
+  } catch (e) { toast('Could not send: ' + e.message) }
+  btn.disabled = false }
+function newTask() {
+  const to = other(me.dept); dlg.textContent = ''; picked.new = [];
+  dlg.appendChild(el('h3', '', 'New task for ' + to));
+  const f = {};
+  [['title', 'Task / question', 'input'], ['project', 'Project', 'input'], ['detail', 'Details', 'textarea']].forEach(x => { dlg.appendChild(el('label', '', x[1])); const i = el(x[2]); if (x[2] === 'textarea') i.rows = 4; f[x[0]] = i; dlg.appendChild(i) });
+  dlg.appendChild(el('label', '', 'Priority')); const p = el('select'); ['Normal', 'High'].forEach(v => p.appendChild(el('option', '', v))); dlg.appendChild(p);
+  dlg.appendChild(el('label', '', 'Due date (optional)')); const du = el('input'); du.type = 'date'; dlg.appendChild(du);
+  dlg.appendChild(el('label', '', 'Attachments (any file type)')); dlg.appendChild(filePicker('new'));
+  const row = el('div', 'acts'), cx = el('button', 'btn', 'Cancel'), sd = el('button', 'btn p', 'Send to ' + to);
+  cx.onclick = () => dlg.close();
+  sd.onclick = async () => {
+    if (!f.title.value.trim()) return f.title.focus();
+    sd.disabled = true;
+    try {
+      const files = await upload('new');
+      const { error } = await sb.from('tasks').insert({ title: f.title.value.trim(), project: f.project.value.trim(), detail: f.detail.value.trim(), priority: p.value, due: du.value || null, from_dept: me.dept, to_dept: to, turn: to, files, by_name: me.name });
+      if (error) throw error;
+      picked.new = []; dlg.close(); toast('Sent to ' + to); load()
+    } catch (e) { toast('Could not send: ' + e.message) }
+    sd.disabled = false };
+  row.append(cx, sd); dlg.appendChild(row); dlg.showModal() }
+
+if (SB_URL.startsWith('PASTE')) app.textContent = 'Open index.html and paste your Supabase URL and anon key at the top of the script.';
+else {
+  sb = supabase.createClient(SB_URL, SB_KEY);
+  sb.auth.onAuthStateChange((ev, s) => {
+    if (ev === 'SIGNED_OUT') { me = null; loginView() }
+    else if (ev === 'INITIAL_SESSION' || ev === 'SIGNED_IN') { if (s && !me) setTimeout(() => enter(s), 0); else if (!s) loginView() } });
+}
+</script>
+</body>
+</html>
